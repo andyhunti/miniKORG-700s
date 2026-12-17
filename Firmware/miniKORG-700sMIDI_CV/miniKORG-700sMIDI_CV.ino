@@ -22,8 +22,9 @@ const byte cvPin = A12;
 float noteMilliVolts[] = {1160, 1230, 1300, 1380, 1460, 1550, 1640, 1740, 1840, 1950, 2060, 2190, 2320, 2430, 2600, 2750, 2910, 3090, 3270, 3460, 3670, 3890, 4120, 4360, 4620, 4900, 5190, 5500, 5820, 6160, 6530, 6920, 7320, 7760, 8220, 8710, 9220};
 const byte LOWESTNOTE = 48;
 const byte HIGHESTNOTE = 84;
-// which notes are currently held. A repeated note on or a stray note off can't upset this, unlike a counter.
-bool noteHeld[HIGHESTNOTE - LOWESTNOTE + 1] = {false};
+// the KORG is monophonic, so only the most recent note matters. If a note off goes missing, the next note clears it.
+const byte NONOTE = 255;
+byte activeNote = NONOTE;
 
 // the USB host sends a frame marker every 1ms. If they stop for this long the cable is out or the host is asleep.
 const unsigned long USBTIMEOUTMS = 50;
@@ -104,7 +105,7 @@ void OnNoteOn(byte channel, byte pitch, byte velocity) {
     analogWrite(cvPin, dacVal);
     digitalWriteFast(GATEPIN, LOW);
     digitalWriteFast(OUTPUTINDICATORPIN, HIGH);
-    noteHeld[pitch - LOWESTNOTE] = true;
+    activeNote = pitch;
 
     DEBUG_PRINT("note: ");
     DEBUG_PRINT(pitch);
@@ -118,26 +119,17 @@ void OnNoteOn(byte channel, byte pitch, byte velocity) {
 void OnNoteOff(byte channel, byte pitch, byte velocity) {
   if (pitch > HIGHESTNOTE || pitch < LOWESTNOTE) {
     digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
-  } else {
-    // only the last noteoff event of any chord takes the gate signal high
-    noteHeld[pitch - LOWESTNOTE] = false;
-    if (!anyNoteHeld()) {
-      digitalWriteFast(GATEPIN, HIGH);
-      digitalWriteFast(OUTPUTINDICATORPIN, LOW);
-    }
+  } else if (pitch == activeNote) {
+    // ignore note offs for earlier notes, so that overlapping (legato) notes don't cut off the current one
+    activeNote = NONOTE;
+    digitalWriteFast(GATEPIN, HIGH);
+    digitalWriteFast(OUTPUTINDICATORPIN, LOW);
   }
 }
 
 void OnControlChange(byte channel, byte control, byte value) {
   // 120 = all sound off, 123 = all notes off. We ignore channel
   if (control == 120 || control == 123) allNotesOff();
-}
-
-bool anyNoteHeld() {
-  for (bool held : noteHeld) {
-    if (held) return true;
-  }
-  return false;
 }
 
 // release the gate if the USB connection goes away while the Teensy still has power.
@@ -162,7 +154,7 @@ void checkUsbAlive() {
 void allNotesOff() {
   
   DEBUG_PRINTLN("all notes off");
-  memset(noteHeld, 0, sizeof(noteHeld));
+  activeNote = NONOTE;
   digitalWriteFast(GATEPIN, HIGH);
   digitalWriteFast(OUTPUTINDICATORPIN, LOW);
   digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
