@@ -12,7 +12,6 @@
 #endif
 
 Bounce2::Button button = Bounce2::Button();
-byte noteDownCounter = 0;
 #define GATEPIN 11
 #define OUTPUTINDICATORPIN 9
 #define NOTEOUTOFRANGEPIN 8
@@ -21,6 +20,14 @@ const byte cvPin = A12;
 
 // these values start at midi 48 and are expressed as the target millivolts required by the KORG. These need to be scaled to DAC values.
 float noteMilliVolts[] = {1160, 1230, 1300, 1380, 1460, 1550, 1640, 1740, 1840, 1950, 2060, 2190, 2320, 2430, 2600, 2750, 2910, 3090, 3270, 3460, 3670, 3890, 4120, 4360, 4620, 4900, 5190, 5500, 5820, 6160, 6530, 6920, 7320, 7760, 8220, 8710, 9220};
+const byte LOWESTNOTE = 48;
+const byte HIGHESTNOTE = 84;
+// which notes are currently held. A repeated note on or a stray note off can't upset this, unlike a counter.
+bool noteHeld[HIGHESTNOTE - LOWESTNOTE + 1] = {false};
+
+// the USB host sends a frame marker every 1ms. If they stop for this long the cable is out or the host is asleep.
+const unsigned long USBTIMEOUTMS = 50;
+
 float ampGain = (1496.f / 815.f) + 1;
 /*
    ampGain calculation
@@ -41,8 +48,9 @@ void setup() {
   button.setPressedState(LOW);
 
   // GATE PIN
+  // pull this high on startup, before enabling the output so that the gate doesn't blip
+  digitalWriteFast(GATEPIN, HIGH);
   pinMode(GATEPIN, OUTPUT);
-  // pull this high on startup
   digitalWriteFast(GATEPIN, HIGH);
   // gate pin is pulled low when the current needs to pass
   // GATE INDICATOR LED
@@ -56,6 +64,7 @@ void setup() {
 
   usbMIDI.setHandleNoteOn(OnNoteOn);
   usbMIDI.setHandleNoteOff(OnNoteOff);
+  usbMIDI.setHandleControlChange(OnControlChange);
 
   // flash the leds in sequence to show start up has finished
   digitalWriteFast(NOTEOUTOFRANGEPIN, HIGH);
@@ -73,6 +82,7 @@ void setup() {
 
 void loop() {
   usbMIDI.read();
+  checkUsbAlive();
   button.update();
   if (button.pressed()) allNotesOff();
 }
@@ -83,18 +93,18 @@ void OnNoteOn(byte channel, byte pitch, byte velocity) {
   // constrain pitches to C3 (48) -> C6 (84) in Midi
   // this will limit, don't ignore lower or higher - makes it easier to debug if we at least get some signal.
   // the error light will stay on unless a note off is sent on the out of range note
-  if (pitch > 84 || pitch < 48) {
+  if (pitch > HIGHESTNOTE || pitch < LOWESTNOTE) {
     DEBUG_PRINTLN("out of range");
     digitalWriteFast(NOTEOUTOFRANGEPIN, HIGH);
   } else {
-    float korgVal = noteMilliVolts[pitch - 48];
+    float korgVal = noteMilliVolts[pitch - LOWESTNOTE];
     float scaledVal = ((korgVal / ampGain) / 3300.0);
     float dacVal = scaledVal * 4095;
 
     analogWrite(cvPin, dacVal);
     digitalWriteFast(GATEPIN, LOW);
     digitalWriteFast(OUTPUTINDICATORPIN, HIGH);
-    noteDownCounter++;
+    noteHeld[pitch - LOWESTNOTE] = true;
 
     DEBUG_PRINT("note: ");
     DEBUG_PRINT(pitch);
@@ -106,22 +116,53 @@ void OnNoteOn(byte channel, byte pitch, byte velocity) {
 }
 
 void OnNoteOff(byte channel, byte pitch, byte velocity) {
-  if (pitch > 84 || pitch < 48) {
+  if (pitch > HIGHESTNOTE || pitch < LOWESTNOTE) {
     digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
   } else {
-    // decrement the notedowncounter so that only the last possible noteoff event of any chord takes the gate signal high
-    noteDownCounter--;
-    if (noteDownCounter <= 0) {
+    // only the last noteoff event of any chord takes the gate signal high
+    noteHeld[pitch - LOWESTNOTE] = false;
+    if (!anyNoteHeld()) {
       digitalWriteFast(GATEPIN, HIGH);
       digitalWriteFast(OUTPUTINDICATORPIN, LOW);
     }
   }
 }
 
+void OnControlChange(byte channel, byte control, byte value) {
+  // 120 = all sound off, 123 = all notes off. We ignore channel
+  if (control == 120 || control == 123) allNotesOff();
+}
+
+bool anyNoteHeld() {
+  for (bool held : noteHeld) {
+    if (held) return true;
+  }
+  return false;
+}
+
+// release the gate if the USB connection goes away while the Teensy still has power.
+// usb_configuration can't be used for this as the Teensy core doesn't clear it on disconnect.
+void checkUsbAlive() {
+  static uint8_t lastFrame = 0;
+  static elapsedMillis sinceFrame;
+  static bool usbAlive = false;
+
+  uint8_t frame = USB0_FRMNUML;
+  if (frame != lastFrame) {
+    lastFrame = frame;
+    sinceFrame = 0;
+    usbAlive = true;
+  } else if (usbAlive && sinceFrame > USBTIMEOUTMS) {
+    usbAlive = false;
+    DEBUG_PRINTLN("usb lost");
+    allNotesOff();
+  }
+}
+
 void allNotesOff() {
   
   DEBUG_PRINTLN("all notes off");
-  noteDownCounter = 0;
+  memset(noteHeld, 0, sizeof(noteHeld));
   digitalWriteFast(GATEPIN, HIGH);
   digitalWriteFast(OUTPUTINDICATORPIN, LOW);
   digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
