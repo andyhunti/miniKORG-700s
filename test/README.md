@@ -11,7 +11,7 @@ Each test prints `pass` or `FAIL`, and the script exits non-zero if any fail.
 To test another version of the sketch, give its path:
 
 ```sh
-git show main:Firmware/miniKORG-700sMIDI_CV/miniKORG-700sMIDI_CV.ino > /tmp/old.ino
+git show origin/main:Firmware/miniKORG-700sMIDI_CV/miniKORG-700sMIDI_CV.ino > /tmp/old.ino
 test/run.sh /tmp/old.ino
 ```
 
