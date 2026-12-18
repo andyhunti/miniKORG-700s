@@ -1,15 +1,13 @@
 // Desktop tests for the gate logic in the miniKORG-700s firmware.
 // Run with test/run.sh. See test/README.md.
 #include <cstdio>
-#include <functional>
-#include <vector>
+#include <iterator>
 #include "fake_teensy.h"
 #include "prototypes.h"  // written by run.sh, as the Arduino builder does
 #include SKETCH
 
-const int GATE_PIN = 11;  // the gate is on while this pin is LOW
-
-bool gateOn() { return fakePin[GATE_PIN] == LOW; }
+// the gate is on while its pin is LOW
+bool gateOn() { return fakePin[GATEPIN] == LOW; }
 
 // Run the sketch's loop once a millisecond, as the Teensy would.
 void tick(unsigned long ms) {
@@ -42,10 +40,10 @@ int failures = 0;
 
 struct Test {
   const char *name;
-  std::function<void()> run;
+  void (*run)();
 };
 
-std::vector<Test> tests = {
+const Test tests[] = {
   {"gate is off after start-up", [] {
      EXPECT(!gateOn());
    }},
@@ -85,15 +83,17 @@ std::vector<Test> tests = {
    }},
   {"the lowest and highest notes in range work", [] {
      noteOn(48);
-     noteOn(84);
+     EXPECT(gateOn());
      noteOff(48);
+     EXPECT(!gateOn());
+     noteOn(84);
      EXPECT(gateOn());
      noteOff(84);
      EXPECT(!gateOn());
    }},
-  {"a note held for 10 minutes stays on", [] {
+  {"a held note isn't released by the USB check", [] {
      noteOn(60);
-     tick(10 * 60 * 1000);
+     tick(1000);
      EXPECT(gateOn());
      noteOff(60);
    }},
@@ -158,6 +158,6 @@ int main() {
     test.run();
     std::printf("%s  %s\n", failures == before ? "pass" : "FAIL", test.name);
   }
-  std::printf("\n%zu tests, %d failed\n", tests.size(), failures);
+  std::printf("\n%zu tests, %d failed\n", std::size(tests), failures);
   return failures ? 1 : 0;
 }

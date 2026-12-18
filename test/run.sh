@@ -10,7 +10,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 # Declare the sketch's functions up front, as the Arduino builder does.
-tr -d '\r' < "$sketch" | sed -n -E 's/^([A-Za-z_][A-Za-z0-9_]* +[A-Za-z_][A-Za-z0-9_]*\([^)]*\)) *\{.*/\1;/p' > "$out/prototypes.h"
+sed -n -E 's/^([A-Za-z_][A-Za-z0-9_]* +[A-Za-z_][A-Za-z0-9_]*\([^)]*\)) *\{.*/\1;/p' "$sketch" > "$out/prototypes.h"
 
 ${CXX:-c++} -std=c++17 -Wall -I"$here/stubs" -I"$here" -I"$out" -DSKETCH="\"$sketch\"" "$here/gate_test.cpp" -o "$out/gate_test"
 "$out/gate_test"

@@ -21,12 +21,12 @@ const byte cvPin = A12;
 // these values start at midi 48 and are expressed as the target millivolts required by the KORG. These need to be scaled to DAC values.
 float noteMilliVolts[] = {1160, 1230, 1300, 1380, 1460, 1550, 1640, 1740, 1840, 1950, 2060, 2190, 2320, 2430, 2600, 2750, 2910, 3090, 3270, 3460, 3670, 3890, 4120, 4360, 4620, 4900, 5190, 5500, 5820, 6160, 6530, 6920, 7320, 7760, 8220, 8710, 9220};
 const byte LOWESTNOTE = 48;
-const byte HIGHESTNOTE = 84;
+const byte HIGHESTNOTE = LOWESTNOTE + sizeof(noteMilliVolts) / sizeof(noteMilliVolts[0]) - 1;
 // the KORG is monophonic, so only the most recent note matters. If a note off goes missing, the next note clears it.
 const byte NONOTE = 255;
 byte activeNote = NONOTE;
 
-// the USB host sends a frame marker every 1ms. If they stop for this long the cable is out or the host is asleep.
+// the USB host sends a frame marker every 1ms. If they stop for this long the host is asleep or has stopped talking.
 const unsigned long USBTIMEOUTMS = 50;
 
 float ampGain = (1496.f / 815.f) + 1;
@@ -52,7 +52,6 @@ void setup() {
   // pull this high on startup, before enabling the output so that the gate doesn't blip
   digitalWriteFast(GATEPIN, HIGH);
   pinMode(GATEPIN, OUTPUT);
-  digitalWriteFast(GATEPIN, HIGH);
   // gate pin is pulled low when the current needs to pass
   // GATE INDICATOR LED
   pinMode(OUTPUTINDICATORPIN, OUTPUT);
@@ -91,7 +90,7 @@ void loop() {
 void OnNoteOn(byte channel, byte pitch, byte velocity) {
   // we ignore channel
   DEBUG_PRINT("NoteOn ");
-  // constrain pitches to C3 (48) -> C6 (84) in Midi
+  // constrain pitches to LOWESTNOTE (C3) -> HIGHESTNOTE in Midi
   // this will limit, don't ignore lower or higher - makes it easier to debug if we at least get some signal.
   // the error light will stay on unless a note off is sent on the out of range note
   if (pitch > HIGHESTNOTE || pitch < LOWESTNOTE) {
@@ -121,9 +120,7 @@ void OnNoteOff(byte channel, byte pitch, byte velocity) {
     digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
   } else if (pitch == activeNote) {
     // ignore note offs for earlier notes, so that overlapping (legato) notes don't cut off the current one
-    activeNote = NONOTE;
-    digitalWriteFast(GATEPIN, HIGH);
-    digitalWriteFast(OUTPUTINDICATORPIN, LOW);
+    releaseGate();
   }
 }
 
@@ -132,7 +129,9 @@ void OnControlChange(byte channel, byte control, byte value) {
   if (control == 120 || control == 123) allNotesOff();
 }
 
-// release the gate if the USB connection goes away while the Teensy still has power.
+// release the gate if the USB host goes to sleep or stops sending frames while the Teensy still has power.
+// This can't catch a pulled cable: the board is USB powered, so the Teensy stops too. That case needs a
+// pull-down resistor on the gate output.
 // usb_configuration can't be used for this as the Teensy core doesn't clear it on disconnect.
 void checkUsbAlive() {
   static uint8_t lastFrame = 0;
@@ -151,11 +150,14 @@ void checkUsbAlive() {
   }
 }
 
-void allNotesOff() {
-  
-  DEBUG_PRINTLN("all notes off");
+void releaseGate() {
   activeNote = NONOTE;
   digitalWriteFast(GATEPIN, HIGH);
   digitalWriteFast(OUTPUTINDICATORPIN, LOW);
+}
+
+void allNotesOff() {
+  DEBUG_PRINTLN("all notes off");
+  releaseGate();
   digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
 }

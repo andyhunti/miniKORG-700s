@@ -3,7 +3,6 @@
 // only moves while fakeUsbConnected is true.
 #pragma once
 #include <cstdint>
-#include <cstring>
 
 typedef uint8_t byte;
 enum { LOW = 0, HIGH = 1, INPUT_PULLUP = 2, OUTPUT = 3 };

@@ -15,12 +15,12 @@ git show origin/main:Firmware/miniKORG-700sMIDI_CV/miniKORG-700sMIDI_CV.ino > /t
 test/run.sh /tmp/old.ino
 ```
 
-The original firmware fails 6 of the 15 tests: a stray, repeated or lost note off leaves the gate stuck on, and losing USB or sending CC 120 or 123 doesn't release it.
+The original firmware fails several tests: a stray, repeated or lost note off leaves the gate stuck on, and a sleeping USB host or MIDI CC 120 or 123 doesn't release it.
 
 ## What they don't cover
 
 - They don't run on a Teensy, so they can't catch problems in the real USB, timing or pins.
-- They can't test a pulled USB cable: the board is USB-powered, so the firmware stops too. Holding the gate off then needs a pull-down resistor on the board.
+- They can't test a pulled USB cable: the board is USB-powered, so the firmware stops too. Holding the gate off then needs a pull-down resistor on the board. The USB tests stand for a sleeping host, which stops sending USB frames while the board keeps its power.
 
 ## Files
 
