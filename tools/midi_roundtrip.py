@@ -6,7 +6,8 @@
 """Round-trip test for the miniKORG-700s firmware on a real Teensy.
 
 Sends MIDI to the board and reads back its debug output over USB serial,
-checking that every note reaches the firmware and maps to the right CV.
+checking that every note reaches the firmware and maps to the CV the sketch's
+formula gives.
 Needs the debug build: `pio run -e teensylc_debug -t upload`.
 
     uv run tools/midi_roundtrip.py
@@ -24,16 +25,22 @@ SKETCH = Path(__file__).resolve().parent.parent / "Firmware/miniKORG-700sMIDI_CV
 TEENSY_VID = 0x16C0
 REPLY_TIMEOUT = 0.5  # seconds to wait for each debug line
 QUIET_TIME = 0.2     # seconds to watch for a line that must not come
-DAC_TOLERANCE = 0.02  # the Teensy prints floats to 2 places, in single precision
+# the Teensy prints floats to 2 places, and works in single precision
+MV_TOLERANCE = 0.05
+DAC_TOLERANCE = 0.02
 
 
 def expected_values():
-    """The voltage table and amp gain, read from the sketch itself."""
+    """The note range, CV formula constants and amp gain, read from the sketch itself."""
     text = SKETCH.read_text()
-    table = re.search(r"noteMilliVolts\[\]\s*=\s*\{([^}]*)\}", text).group(1)
-    millivolts = [float(v) for v in table.split(",")]
+
+    def constant(name):
+        return float(re.search(rf"{name}\s*=\s*([\d.]+)", text).group(1))
+
     rf, rin = map(float, re.search(r"ampGain\s*=\s*\(([\d.]+)f?\s*/\s*([\d.]+)f?\)\s*\+\s*1", text).groups())
-    lowest = int(re.search(r"LOWESTNOTE\s*=\s*(\d+)", text).group(1))
+    lowest, highest = int(constant("LOWESTNOTE")), int(constant("HIGHESTNOTE"))
+    base, per_octave = constant("BASEMILLIVOLTS"), constant("SEMITONESPEROCTAVE")
+    millivolts = [base * 2 ** (i / per_octave) for i in range(highest - lowest + 1)]
     return lowest, millivolts, rf / rin + 1
 
 
@@ -96,8 +103,8 @@ def main():
             check(False, f"note {note}: no reply")
         else:
             got_note, got_dac, got_mv = int(match[1]), float(match[2]), float(match[3])
-            check(got_note == note and got_mv == mv and abs(got_dac - dac) <= DAC_TOLERANCE,
-                  f"note {note}: {got_mv:.0f} mV, DAC {got_dac:.2f} (expected {mv:.0f} mV, DAC {dac:.2f})")
+            check(got_note == note and abs(got_mv - mv) <= MV_TOLERANCE and abs(got_dac - dac) <= DAC_TOLERANCE,
+                  f"note {note}: {got_mv:.2f} mV, DAC {got_dac:.2f} (expected {mv:.2f} mV, DAC {dac:.2f})")
         board.send(mido.Message("note_off", note=note, velocity=0))
         check(board.expect(rf"NoteOff {note}$") is not None and board.expect(r"gate off") is not None,
               f"note {note}: note off releases the gate")

@@ -17,4 +17,4 @@ No button press is needed: the Teensy is rebooted into its bootloader over USB. 
 ## Testing
 
 - `test/run.sh`: desktop tests of the gate logic. No hardware needed. See [test/README.md](test/README.md).
-- `uv run tools/midi_roundtrip.py`: sends every note, out-of-range notes, a legato pair and MIDI all-notes-off to the real board, and checks its debug replies against the voltage table in the sketch. Flash the debug build first, then the normal build when done. Needs [uv](https://docs.astral.sh/uv/), which installs the script's Python packages.
+- `uv run tools/midi_roundtrip.py`: sends every note, out-of-range notes, a legato pair and MIDI all-notes-off to the real board, and checks its debug replies against the CV formula in the sketch. Flash the debug build first, then the normal build when done. Needs [uv](https://docs.astral.sh/uv/), which installs the script's Python packages.

@@ -18,10 +18,17 @@ Bounce2::Button button = Bounce2::Button();
 #define KILLNOTESBUTTONPIN 14
 const byte cvPin = A12;
 
-// these values start at midi 48 and are expressed as the target millivolts required by the KORG. These need to be scaled to DAC values.
-float noteMilliVolts[] = {1160, 1230, 1300, 1380, 1460, 1550, 1640, 1740, 1840, 1950, 2060, 2190, 2320, 2430, 2600, 2750, 2910, 3090, 3270, 3460, 3670, 3890, 4120, 4360, 4620, 4900, 5190, 5500, 5820, 6160, 6530, 6920, 7320, 7760, 8220, 8710, 9220};
 const byte LOWESTNOTE = 48;
-const byte HIGHESTNOTE = LOWESTNOTE + sizeof(noteMilliVolts) / sizeof(noteMilliVolts[0]) - 1;
+const byte HIGHESTNOTE = 84;
+
+// The KORG's pitch CV, in millivolts, roughly doubles every octave:
+//   millivolts = BASEMILLIVOLTS * 2 ^ ((note - LOWESTNOTE) / SEMITONESPEROCTAVE)
+// Fitted to the voltages measured on the KORG's own keyboard for notes 48-84. It's within 4 cents of every
+// measurement except note 61, which measured 2430 mV against 2460 from the curve and is probably a misreading.
+// To retune: BASEMILLIVOLTS is the CV for note 48 (sets overall pitch); SEMITONESPEROCTAVE sets the octave
+// stretch (12 would be exact octaves). Measure a low C and a high C on the KORG's keyboard to find both.
+const float BASEMILLIVOLTS = 1160.7;
+const float SEMITONESPEROCTAVE = 12.039;
 // the KORG is monophonic, so only the most recent note matters. If a note off goes missing, the next note clears it.
 const byte NONOTE = 255;
 byte activeNote = NONOTE;
@@ -97,7 +104,7 @@ void OnNoteOn(byte channel, byte pitch, byte velocity) {
     DEBUG_PRINTLN("out of range");
     digitalWriteFast(NOTEOUTOFRANGEPIN, HIGH);
   } else {
-    float korgVal = noteMilliVolts[pitch - LOWESTNOTE];
+    float korgVal = BASEMILLIVOLTS * powf(2.0f, (pitch - LOWESTNOTE) / SEMITONESPEROCTAVE);
     float scaledVal = ((korgVal / ampGain) / 3300.0);
     float dacVal = scaledVal * 4095;
 

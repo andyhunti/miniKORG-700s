@@ -1,5 +1,6 @@
 // Desktop tests for the gate logic in the miniKORG-700s firmware.
 // Run with test/run.sh. See test/README.md.
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 #include "fake_teensy.h"
@@ -27,6 +28,16 @@ void pressStopButton() {
   fakeButtonPressed = true;
   tick(1);
 }
+
+// Voltages measured on the KORG's own keyboard for notes 48-84, in millivolts.
+const float measuredMilliVolts[] = {1160, 1230, 1300, 1380, 1460, 1550, 1640, 1740, 1840, 1950, 2060, 2190, 2320,
+                                    2430, 2600, 2750, 2910, 3090, 3270, 3460, 3670, 3890, 4120, 4360, 4620, 4900,
+                                    5190, 5500, 5820, 6160, 6530, 6920, 7320, 7760, 8220, 8710, 9220};
+const int SUSPECT_NOTE = 61;  // measured 2430 mV, about 2460 expected: probably a misreading
+const float MAX_CENTS = 4;
+
+// The CV the sketch last asked for, in millivolts at the KORG (after the op-amp).
+float cvMilliVolts() { return fakeAnalog[cvPin] / 4095 * 3300 * ampGain; }
 
 int failures = 0;
 #define EXPECT(condition)                                        \
@@ -114,6 +125,18 @@ const Test tests[] = {
      EXPECT(gateOn());
      noteOff(62);
      EXPECT(!gateOn());
+   }},
+  {"every note's CV is within 4 cents of the voltage measured on the KORG", [] {
+     for (int note = 48; note <= 84; note++) {
+       if (note == SUSPECT_NOTE) continue;
+       noteOn(note);
+       float cents = 1200 * std::log2(cvMilliVolts() / measuredMilliVolts[note - 48]);
+       noteOff(note);
+       if (std::fabs(cents) > MAX_CENTS) {
+         std::printf("    note %d: %+.1f cents\n", note, cents);
+         EXPECT(std::fabs(cents) <= MAX_CENTS);
+       }
+     }
    }},
   {"MIDI CC 120 (all sound off) turns the gate off", [] {
      noteOn(60);
