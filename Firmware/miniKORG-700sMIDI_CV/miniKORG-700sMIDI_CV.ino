@@ -116,6 +116,8 @@ void OnNoteOn(byte channel, byte pitch, byte velocity) {
 }
 
 void OnNoteOff(byte channel, byte pitch, byte velocity) {
+  DEBUG_PRINT("NoteOff ");
+  DEBUG_PRINTLN(pitch);
   if (pitch > HIGHESTNOTE || pitch < LOWESTNOTE) {
     digitalWriteFast(NOTEOUTOFRANGEPIN, LOW);
   } else if (pitch == activeNote) {
@@ -151,6 +153,7 @@ void checkUsbAlive() {
 }
 
 void releaseGate() {
+  DEBUG_PRINTLN("gate off");
   activeNote = NONOTE;
   digitalWriteFast(GATEPIN, HIGH);
   digitalWriteFast(OUTPUTINDICATORPIN, LOW);
